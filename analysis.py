@@ -42,106 +42,16 @@ LETTER_COLS = [f"letter_{i}" for i in range(24)]
 MUW_COLS = [f"muw_{i}" for i in range(1, 11)]
 DCW_COLS = [f"dcw_{i}" for i in range(1, 11)]
 
-RENAME_MAP = {
-    "loc.District_label": "District",
-    "loc.Area_Programme_label": "Area_Programme",
-    "loc.School_label": "School",
-}
-PCT_COLS = ["ltrspct", "muwpct", "dcwpct", "readpct", "comppct"]
-NEG_CLEAN_COLS = LETTER_COLS + MUW_COLS + DCW_COLS + ["ltrstot", "muwtot", "dcwtot", "readtot", "wpmc"]
-NUMERIC_COLS = NEG_CLEAN_COLS + [f"comp{i}" for i in range(1, 6)] + \
-    ["comptot", "reader", "nonreader", "beginner", "rwc", "age", "ecdattend",
-     "seeread", "helpstudy", "read2u", "story2u", "booktype_storybk"]
 
 @st.cache_data
-def load_data(uploaded_file):
-    """Load and lightly clean a STAR Cleaned_Data file (.xlsx or .csv)."""
-    if uploaded_file.name.lower().endswith(".csv"):
-        df = pd.read_csv(uploaded_file)
-    else:
-        xls = pd.ExcelFile(uploaded_file)
-        sheet = "Cleaned_Data" if "Cleaned_Data" in xls.sheet_names else xls.sheet_names[0]
-        df = pd.read_excel(xls, sheet_name=sheet)
-        if "_id" in df.columns:
-            df = df.loc[df["_id"].notna()].copy()
-
-    df.rename(columns={k: v for k, v in RENAME_MAP.items() if k in df.columns}, inplace=True)
-
-    if "sex_label" not in df.columns and "sex" in df.columns:
-        df["sex_label"] = df["sex"].map({1: "Male", 2: "Female"})
-    for c in ["District", "Area_Programme"]:
-        if c in df.columns:
-            df[c] = df[c].astype(str).str.strip()
-    for c in NUMERIC_COLS:
-        if c in df.columns:
-            df[c] = pd.to_numeric(df[c], errors="coerce")
-    for c in NEG_CLEAN_COLS:
-        if c in df.columns:
-            df.loc[df[c] < 0, c] = np.nan
-    for c in PCT_COLS:
-        if c in df.columns:
-            df[c] = df[c].clip(lower=0, upper=1)
+def load_data():
+    df = pd.read_csv(DATA_PATH)
+    df["Area_Programme"] = df["Area_Programme"].astype(str).str.strip()
+    df["District"] = df["District"].astype(str).str.strip()
     return df
 
 
-st.sidebar.title("STAR Dashboard")
-st.sidebar.markdown("### Upload your data")
-uploaded_file = st.sidebar.file_uploader(
-    "Upload the STAR `Cleaned_Data` file (.xlsx or .csv)", type=["xlsx", "csv"]
-)
-
-if uploaded_file is None:
-    st.title("STAR Reading Assessment Dashboard")
-    st.info("Please upload your STAR **Cleaned_Data** file (.xlsx or .csv) in the sidebar to begin the analysis.")
-    st.stop()
-
-try:
-    df_all = load_data(uploaded_file)
-except Exception as e:
-    st.error(f"Could not read this file: {e}")
-    st.stop()
-
-required_cols = {"reader", "nonreader", "beginner", "rwc", "ltrspct", "sex_label", "District", "Area_Programme", "age"}
-missing = required_cols - set(df_all.columns)
-if missing:
-    st.error(f"This file is missing expected STAR columns: {', '.join(sorted(missing))}. "
-             f"Please upload a STAR `Cleaned_Data` export.")
-    st.stop()
-
-st.sidebar.success(f"✅ Loaded {len(df_all):,} student records.")
-st.sidebar.markdown("### Filter the data")
-
-districts = sorted(df_all["District"].dropna().unique().tolist())
-sel_districts = st.sidebar.multiselect("District", districts, default=districts)
-
-df_d = df_all[df_all["District"].isin(sel_districts)]
-aps = sorted(df_d["Area_Programme"].dropna().unique().tolist())
-sel_aps = st.sidebar.multiselect("Area Programme (AP)", aps, default=aps)
-
-sexes = sorted(df_all["sex_label"].dropna().unique().tolist())
-sel_sex = st.sidebar.multiselect("Sex", sexes, default=sexes)
-
-age_min, age_max = int(df_all["age"].min()), int(df_all["age"].max())
-sel_age = st.sidebar.slider("Age range", age_min, age_max, (age_min, age_max))
-
-df = df_all[
-    df_all["District"].isin(sel_districts)
-    & df_all["Area_Programme"].isin(sel_aps)
-    & df_all["sex_label"].isin(sel_sex)
-    & df_all["age"].between(sel_age[0], sel_age[1])
-].copy()
-
-st.sidebar.markdown("---")
-st.sidebar.metric("Students in current selection", f"{len(df):,}", help="Out of {:,} total".format(len(df_all)))
-st.sidebar.markdown(
-    "Built from World Vision's **STAR** (grade 3 reading) tool, following the "
-    "*STAR Data Analysis Guidance* (Appendix D)."
-)
-
-if len(df) == 0:
-    st.warning("No students match the current filter selection. Please widen your filters.")
-    st.stop()
-
+df_all = load_data()
 
 # ----------------------------------------------------------------------------
 # SIDEBAR FILTERS
